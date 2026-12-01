@@ -2,7 +2,7 @@
 
 Crab OpenAPI follows [semantic versioning](https://semver.org). Before 1.0, a minor version may break what an application writes; the entry says what to change.
 
-## Unreleased
+## 0.2.1 — 2026-12-02
 
 - Requires `crabphp/framework` ^0.7.1: middleware is Crab's own `handle(Request $request, Handler $next)`, which 0.7.0 does not have. CI covers PHP 8.4, 8.5 and 8.6.
 - Describe a returned Tide model as its JSON instead of a generic body: columns required, relations and counts optional, `#[Hidden]` and virtual properties left out. Tide is read by class name and is not a dependency.
