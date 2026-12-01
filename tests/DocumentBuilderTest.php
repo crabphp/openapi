@@ -34,6 +34,7 @@ use Crab\OpenApi\Tests\Fixtures\SecurityAction;
 use Crab\OpenApi\Tests\Fixtures\SerializedKind;
 use Crab\OpenApi\Tests\Fixtures\SharedThing;
 use Crab\OpenApi\Tests\Fixtures\Thing;
+use Crab\OpenApi\Tests\Fixtures\TideAuthor;
 use Crab\OpenApi\Tests\Fixtures\UninitializedView;
 use Crab\OpenApi\Tests\Fixtures\UnrelatedMetadata;
 use Crab\OpenApi\Tests\Fixtures\UploadThing;
@@ -625,6 +626,34 @@ final class DocumentBuilderTest extends TestCase
         $schema = $this->document($router)['components']['schemas']['Crab.OpenApi.Tests.Fixtures.UninitializedView'];
 
         self::assertSame(['note'], $schema['required']);
+    }
+
+    public function testATideModelIsDescribedAsItsJson(): void
+    {
+        if (!class_exists(\Crab\Tide\Model::class)) {
+            self::markTestSkipped('crabphp/tide is not installed.');
+        }
+        $router = new Router();
+        $router->get('/authors/{id}', static fn(int $id): TideAuthor => throw new \LogicException());
+
+        $schemas = $this->document($router)['components']['schemas'];
+        $author = $schemas['Crab.OpenApi.Tests.Fixtures.TideAuthor'];
+        $book = $schemas['Crab.OpenApi.Tests.Fixtures.TideBook'];
+        $ref = static fn(string $name): array => [
+            '$ref' => '#/components/schemas/Crab.OpenApi.Tests.Fixtures.' . $name,
+        ];
+
+        // Hidden, static and virtual properties are not in the JSON; relations and counts are, once read.
+        self::assertSame(['id', 'name', 'created_at', 'books', 'books_count'], array_keys($author['properties']));
+        self::assertSame(['id', 'name', 'created_at'], $author['required']);
+        self::assertSame(['type' => ['string', 'null'], 'format' => 'date-time'], $author['properties']['created_at']);
+        self::assertSame(['type' => 'array', 'items' => $ref('TideBook')], $author['properties']['books']);
+        self::assertSame(['type' => 'integer'], $author['properties']['books_count']);
+
+        // A belongs-to relation without an attribute, and a model with its own date format.
+        self::assertSame(['id', 'title', 'published_at'], $book['required']);
+        self::assertSame(['oneOf' => [$ref('TideAuthor'), ['type' => 'null']]], $book['properties']['author']);
+        self::assertSame(['type' => 'string'], $book['properties']['published_at']);
     }
 
     public function testOverlappingPropertyTypesAcceptAnInteger(): void

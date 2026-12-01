@@ -15,6 +15,21 @@ use Psr\Http\Message\ResponseInterface;
 final class TypeSchema
 {
     /**
+     * Tide, crabphp/tide, is read by name: an application without it has no model to describe.
+     */
+    private const string TIDE = 'Crab\\Tide\\';
+
+    /**
+     * Tide's relation attributes whose property is a list of the attribute's related model.
+     */
+    private const array TIDE_MANY = ['HasMany', 'BelongsToMany', 'MorphMany', 'MorphToMany', 'MorphedByMany'];
+
+    /**
+     * Tide's relation attributes whose property is one model, or one of its union type's.
+     */
+    private const array TIDE_ONE = ['BelongsTo', 'HasOne', 'MorphOne', 'MorphTo'];
+
+    /**
      * @param \Closure(string): void $warn
      */
     public function __construct(
@@ -95,6 +110,9 @@ final class TypeSchema
     {
         if (is_a($class, \DateTimeInterface::class, true)) {
             return ['type' => 'string', 'format' => 'date-time'];
+        }
+        if (is_a($class, self::TIDE . 'Model', true)) {
+            return $this->registry->fromClass($class, fn(): array|\stdClass => $this->model($class, $where));
         }
         if (is_a($class, \JsonSerializable::class, true)) {
             ($this->warn)(
@@ -209,6 +227,125 @@ final class TypeSchema
         $schema = ['type' => 'object', 'properties' => $properties];
         if ($required !== []) {
             $schema['required'] = $required;
+        }
+        return $schema;
+    }
+
+    /**
+     * A Tide model as its jsonSerialize() writes it: its public columns, relations and counts, in
+     * declaration order with a parent's first, leaving out #[Hidden] ones and virtual properties
+     * that are no relation. A column is required, as a model read whole holds every one; a relation
+     * or a count is optional, written only once with(), load() or withCount() has read it.
+     *
+     * @param class-string $class
+     * @return array<string, mixed>|\stdClass
+     */
+    private function model(string $class, string $where): array|\stdClass
+    {
+        $reflection = new \ReflectionClass($class);
+        // A model that overrides serializeDate() writes its own date format, not ISO 8601.
+        $isoDates = $reflection->getMethod('serializeDate')->getDeclaringClass()->getName() === self::TIDE . 'Model';
+        $properties = [];
+        $required = [];
+        foreach (self::modelProperties($reflection) as $name => $property) {
+            if ($property->isStatic() || $property->getAttributes(self::TIDE . 'Hidden') !== []) {
+                continue;
+            }
+            $at = "{$where} property {$class}::\${$name}";
+            $many = self::tideAttribute($property, self::TIDE_MANY);
+            if ($many !== null) {
+                /** @var class-string $related */
+                $related = $many->newInstance()->related;
+                $properties[$name] = ['type' => 'array', 'items' => $this->forClass($related, $at)];
+                continue;
+            }
+            if ($property->getAttributes(self::TIDE . 'Count') !== []) {
+                $properties[$name] = ['type' => 'integer'];
+                continue;
+            }
+            $relation =
+                self::tideAttribute($property, self::TIDE_ONE) !== null || self::isModelType($property->getType());
+            if ($property->isVirtual() && !$relation) {
+                continue;
+            }
+            $schema = $this->schema(
+                $property->getType(),
+                $at,
+                $property->getDeclaringClass()->getName(),
+            ) ?? new \stdClass();
+            $properties[$name] = $isoDates ? $schema : self::withoutDateFormat($schema);
+            if (!$relation) {
+                $required[] = $name;
+            }
+        }
+        if ($properties === []) {
+            ($this->warn)("{$where} returns {$class}, which has no public columns; its body is generic.");
+            return new \stdClass();
+        }
+        $schema = ['type' => 'object', 'properties' => $properties];
+        if ($required !== []) {
+            $schema['required'] = $required;
+        }
+        return $schema;
+    }
+
+    /**
+     * A model's public properties, a parent's first, as Tide reads them.
+     *
+     * @return array<string, \ReflectionProperty>
+     */
+    private static function modelProperties(\ReflectionClass $class): array
+    {
+        $parent = $class->getParentClass();
+        $properties = $parent === false ? [] : self::modelProperties($parent);
+        foreach ($class->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
+            $properties[$property->getName()] = $property;
+        }
+        return $properties;
+    }
+
+    /**
+     * @param list<string> $names Short names of Tide attributes.
+     */
+    private static function tideAttribute(\ReflectionProperty $property, array $names): ?\ReflectionAttribute
+    {
+        foreach ($names as $name) {
+            $attributes = $property->getAttributes(self::TIDE . $name);
+            if ($attributes !== []) {
+                return $attributes[0];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether a property's type is another model, or a union of models: a relation without an attribute.
+     */
+    private static function isModelType(?\ReflectionType $type): bool
+    {
+        $parts = $type instanceof \ReflectionUnionType ? $type->getTypes() : [$type];
+        foreach ($parts as $part) {
+            if (
+                $part instanceof \ReflectionNamedType
+                && !$part->isBuiltin()
+                && is_a($part->getName(), self::TIDE . 'Model', true)
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A date written by a model's own serializeDate() is text, not necessarily ISO 8601.
+     *
+     * @param array<string, mixed>|\stdClass $schema
+     * @return array<string, mixed>|\stdClass
+     */
+    private static function withoutDateFormat(array|\stdClass $schema): array|\stdClass
+    {
+        if (is_array($schema) && ($schema['format'] ?? null) === 'date-time') {
+            unset($schema['format']);
         }
         return $schema;
     }

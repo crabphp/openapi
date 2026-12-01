@@ -10,7 +10,11 @@
     },
     "require-dev": {
         "phpunit/phpunit": "^13.4.4",
-        "carthage-software/mago": "1.57.0"
+        "carthage-software/mago": "1.57.0",
+        "crabphp/tide": "^0.3"
+    },
+    "suggest": {
+        "crabphp/tide": "Models returned by actions are described as their JSON"
     },
     "autoload": {
         "psr-4": {

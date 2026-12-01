@@ -41,6 +41,9 @@ jobs:
           php-version: ${{ matrix.php }}
           extensions: mbstring, pcntl, posix, sockets, pdo_sqlite
           coverage: none
+      # Tide needs framework 0.7.2; without it, the suite also shows openapi runs where Tide is not installed.
+      - if: matrix.framework == 'v0.7.1'
+        run: composer remove --dev --no-update crabphp/tide
       - run: composer install --no-interaction --no-progress
       - run: composer validate --strict
       - run: composer format:check

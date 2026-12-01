@@ -73,7 +73,9 @@ Responses are inferred only where Crab's runtime makes the result unambiguous:
 
 A DTO's public properties become its JSON Schema. Property unions accept any of their member types, including overlapping types such as `int|float`. Inherited properties resolve `self` and `parent` in the class that declared them. A backed enum becomes an enum and a date becomes an ISO `date-time`. Recursive classes become component `$ref`s.
 
-The generator records a warning and, in strict mode, stops when the signature cannot prove the response: a PSR-7 `ResponseInterface`, a bare `array`, `mixed`, `never`, a stream's event shape, `JsonSerializable` (including an enum that implements it), or a union or intersection return type. Declare those responses explicitly.
+A [Tide](https://github.com/crabphp/tide) model is described as its JSON: its public columns, required, and its relations and `#[Count]` properties, optional, as they are written only once loaded. `#[Hidden]` properties and virtual properties that are no relation are left out. A many relation is a list of the model its attribute names; a model that overrides `serializeDate()` writes its dates as plain text. A column a query leaves out with `select()` or `except()` is still documented as required; return a view class for such a route.
+
+The generator records a warning and, in strict mode, stops when the signature cannot prove the response: a PSR-7 `ResponseInterface`, a bare `array`, `mixed`, `never`, a stream's event shape, `JsonSerializable` other than a Tide model (including an enum that implements it), or a union or intersection return type. Declare those responses explicitly.
 
 ## Declaring responses
 
